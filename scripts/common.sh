@@ -394,6 +394,50 @@ except Exception as e:
   }
 }
 
+# Fold committed WAL frames into every database under a snapshot tree, then
+# drop -wal/-shm. export.sh copies OpenClaw agent/memory/state trees with
+# cp -a after SIGKILL, so those commits often exist only in the WAL.
+# Deleting the sidecars without a checkpoint drops them, and a later
+# integrity_check of the main file still returns ok.
+# Sidecars are removed only when every checkpoint succeeds. A failure leaves
+# them in place so the caller can abort before publishing a lossy archive.
+fold_snapshot_wal() {
+  local root="$1"
+  local wal db failed=0
+  [[ -d "$root" ]] || return 0
+  while IFS= read -r -d '' wal; do
+    db="${wal%-wal}"
+    if [[ ! -f "$db" ]]; then
+      log_error "SQLite WAL has no database file: $wal"
+      failed=1
+      continue
+    fi
+    if ! python3 - "$db" <<'PY'
+import sqlite3, sys
+path = sys.argv[1]
+try:
+    conn = sqlite3.connect(path)
+except Exception:
+    sys.exit(1)
+try:
+    row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    # busy != 0 means frames were left in the WAL. Do not drop that file.
+    if row is None or int(row[0]) != 0:
+        sys.exit(1)
+finally:
+    conn.close()
+PY
+    then
+      log_error "SQLite checkpoint failed, keeping WAL: $db"
+      failed=1
+    fi
+  done < <(find "$root" -type f -name "*-wal" -print0)
+  if [[ "$failed" -ne 0 ]]; then
+    return 1
+  fi
+  find "$root" -type f \( -name "*-wal" -o -name "*-shm" \) -exec rm -f {} + 2>/dev/null || true
+}
+
 sqlite_integrity_check() {
   local db="$1"
   local result

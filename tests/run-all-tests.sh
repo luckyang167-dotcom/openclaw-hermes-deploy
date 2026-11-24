@@ -492,6 +492,102 @@ else
 fi
 
 # =============================================================================
+# Test 17: WAL frames copied with the tree survive sidecar removal
+# =============================================================================
+echo "=== Test 17: Snapshot WAL fold ==="
+WAL_LIVE="${TMPDIR}/wal-live"
+WAL_SNAP="${TMPDIR}/wal-snap"
+mkdir -p "$WAL_LIVE"
+python3 - "$WAL_LIVE" "$WAL_SNAP" <<'PY'
+import os, shutil, sqlite3, sys
+live, snap = sys.argv[1], sys.argv[2]
+db = os.path.join(live, "openclaw-agent.sqlite")
+conn = sqlite3.connect(db)
+conn.execute("PRAGMA journal_mode=WAL")
+conn.execute("PRAGMA wal_autocheckpoint=0")
+conn.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, text TEXT)")
+conn.execute("INSERT INTO chunks VALUES (1, 'checkpointed')")
+conn.commit()
+conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+conn.execute("INSERT INTO chunks VALUES (2, 'wal-only')")
+conn.commit()
+os.makedirs(snap)
+for name in os.listdir(live):
+    shutil.copy2(os.path.join(live, name), os.path.join(snap, name))
+# Leave the writer open until the copy exists, matching SIGKILL: the snapshot
+# must not depend on a clean close to checkpoint the source.
+conn.close()
+PY
+if fold_snapshot_wal "$WAL_SNAP"; then
+  WAL_ROWS=$(python3 -c "
+import sqlite3
+conn = sqlite3.connect('${WAL_SNAP}/openclaw-agent.sqlite')
+print(','.join(str(r[0]) for r in conn.execute('SELECT id FROM chunks ORDER BY id')))
+conn.close()
+")
+  if [[ "$WAL_ROWS" == "1,2" ]]; then
+    pass "Committed WAL row survives sidecar removal"
+  else
+    fail "WAL row dropped" "rows=$WAL_ROWS"
+  fi
+  if find "$WAL_SNAP" -type f \( -name "*-wal" -o -name "*-shm" \) | grep -q .; then
+    fail "WAL sidecars left after a successful fold" ""
+  else
+    pass "WAL sidecars removed after checkpoint"
+  fi
+else
+  fail "fold_snapshot_wal failed on a consistent snapshot" ""
+fi
+
+# A reader holding the database makes TRUNCATE checkpoint return busy.
+# The copied WAL still has the committed row (the source is closed only after
+# the copy), so a failure must not delete that sidecar.
+WAL_BAD="${TMPDIR}/wal-bad"
+WAL_BAD_LIVE="${TMPDIR}/wal-bad-live"
+mkdir -p "$WAL_BAD_LIVE"
+python3 - "$WAL_BAD_LIVE" "$WAL_BAD" <<'PY'
+import os, shutil, sqlite3, sys
+live, bad = sys.argv[1], sys.argv[2]
+db = os.path.join(live, "openclaw-agent.sqlite")
+conn = sqlite3.connect(db)
+conn.execute("PRAGMA journal_mode=WAL")
+conn.execute("PRAGMA wal_autocheckpoint=0")
+conn.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, text TEXT)")
+conn.execute("INSERT INTO chunks VALUES (1, 'checkpointed')")
+conn.commit()
+conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+conn.execute("INSERT INTO chunks VALUES (2, 'wal-only')")
+conn.commit()
+os.makedirs(bad)
+for name in os.listdir(live):
+    shutil.copy2(os.path.join(live, name), os.path.join(bad, name))
+wal = os.path.join(bad, "openclaw-agent.sqlite-wal")
+if not os.path.exists(wal) or os.path.getsize(wal) == 0:
+    raise SystemExit("expected a WAL frame for the busy-checkpoint case")
+conn.close()
+PY
+python3 - "${WAL_BAD}/openclaw-agent.sqlite" <<'PY' &
+import sqlite3, sys, time
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("BEGIN")
+list(conn.execute("SELECT id FROM chunks"))
+time.sleep(30)
+PY
+WAL_LOCK_PID=$!
+sleep 0.3
+if fold_snapshot_wal "$WAL_BAD"; then
+  fail "Busy checkpoint still returned success" ""
+else
+  if [[ -f "${WAL_BAD}/openclaw-agent.sqlite-wal" ]]; then
+    pass "Busy checkpoint keeps the WAL sidecar"
+  else
+    fail "Busy checkpoint deleted the WAL sidecar" ""
+  fi
+fi
+kill "$WAL_LOCK_PID" 2>/dev/null || true
+wait "$WAL_LOCK_PID" 2>/dev/null || true
+
+# =============================================================================
 # Summary
 # =============================================================================
 echo ""

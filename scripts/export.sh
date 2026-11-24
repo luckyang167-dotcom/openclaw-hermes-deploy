@@ -240,8 +240,13 @@ for pat in "${EXCLUDE_PATTERNS[@]}"; do
   find "${SNAPSHOT_DIR}" -name "$pat" -exec rm -rf {} + 2>/dev/null || true
 done
 
-# Also remove any -wal and -shm files (we used .backup, not raw copy)
-find "${SNAPSHOT_DIR}" -type f \( -name "*-wal" -o -name "*-shm" \) -exec rm -f {} + 2>/dev/null || true
+# cp -a of agent/memory/state keeps the WAL from the SIGKILL'd gateway.
+# Checkpoint those frames into the main database before dropping sidecars.
+# sqlite_safe_backup is supposed to do this itself; fold_snapshot_wal covers
+# every other database in the snapshot, and aborts if a checkpoint fails so
+# we do not publish an archive that is missing committed rows.
+log_info "Folding SQLite WAL frames into snapshot databases…"
+fold_snapshot_wal "${SNAPSHOT_DIR}"
 
 # -----------------------------------------------------------------------------
 # 7.  SQLite integrity check on all snapshot DBs
