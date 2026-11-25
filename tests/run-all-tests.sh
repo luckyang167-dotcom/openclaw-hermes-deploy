@@ -492,6 +492,42 @@ else
 fi
 
 # =============================================================================
+# Test 17: Snapshot upload refuses a non-private repository
+# =============================================================================
+echo "=== Test 17: Private-repository gate for snapshot upload ==="
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; assert_private_visibility PRIVATE owner/repo"; then
+  pass "Private repository visibility accepted"
+else
+  fail "Private repository visibility rejected" ""
+fi
+
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; assert_private_visibility private owner/repo"; then
+  pass "Lowercase private visibility accepted"
+else
+  fail "Lowercase private visibility rejected" ""
+fi
+
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; assert_private_visibility PUBLIC owner/repo"; then
+  fail "Public repository visibility was accepted" ""
+else
+  pass "Public repository visibility rejected"
+fi
+
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; assert_private_visibility '' owner/repo"; then
+  fail "Unknown visibility was accepted" ""
+else
+  pass "Unknown visibility rejected"
+fi
+
+VIS_LINE=$(grep -n 'assert_private_visibility' "${REPO_ROOT}/scripts/export.sh" | head -1 | cut -d: -f1)
+STOP_LINE=$(grep -n 'stop_all_gateways' "${REPO_ROOT}/scripts/export.sh" | head -1 | cut -d: -f1)
+if [[ -n "$VIS_LINE" && -n "$STOP_LINE" && "$VIS_LINE" -lt "$STOP_LINE" ]]; then
+  pass "Visibility check runs before gateways are stopped"
+else
+  fail "Visibility check is missing or runs after gateways stop" "vis=$VIS_LINE stop=$STOP_LINE"
+fi
+
+# =============================================================================
 # Summary
 # =============================================================================
 echo ""

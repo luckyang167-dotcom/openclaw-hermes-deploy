@@ -168,6 +168,20 @@ require_gh_auth() {
   log_info "GitHub CLI authenticated OK"
 }
 
+# State snapshots include credentials. Refuse to upload them unless the
+# repository itself is private. GitHub's visibility value is PRIVATE,
+# PUBLIC, or INTERNAL; only PRIVATE is accepted.
+assert_private_visibility() {
+  local visibility="$1"
+  local repo="${2:-the repository}"
+  local vis_upper
+  vis_upper=$(printf '%s' "$visibility" | tr '[:lower:]' '[:upper:]')
+  if [[ "$vis_upper" != "PRIVATE" ]]; then
+    die "Refusing to publish state snapshot: ${repo} visibility is '${visibility:-unknown}'. Snapshots contain credentials and may only be uploaded to a private repository."
+  fi
+  log_info "Repository ${repo} is private — OK"
+}
+
 # -----------------------------------------------------------------------------
 # service management
 # -----------------------------------------------------------------------------

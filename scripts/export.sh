@@ -29,6 +29,14 @@ log_info "=== OpenClaw + Hermes State Snapshot Export ==="
 require_clean_git
 require_host_active
 
+# Fail before stopping gateways. A public repository would publish the
+# snapshot (credentials, sessions, device identity) to anyone.
+require_gh_auth
+REPO_SLUG=$(git remote get-url origin 2>/dev/null | sed -E 's#.*[@/]github.com[:/]##; s#\.git$##')
+[[ -n "$REPO_SLUG" ]] || die "Cannot determine GitHub repository from origin remote"
+VISIBILITY=$(gh repo view "$REPO_SLUG" --json visibility --jq .visibility 2>/dev/null || true)
+assert_private_visibility "$VISIBILITY" "$REPO_SLUG"
+
 HOST_ID=$(get_control_field host_id)
 GEN=$(get_control_field generation)
 
