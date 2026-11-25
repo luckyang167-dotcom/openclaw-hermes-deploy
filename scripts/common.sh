@@ -440,9 +440,22 @@ verify_sha256() {
 PORTABLE_PLACEHOLDER='${TARGET_HOME}'
 
 render_paths() {
-  local target_home="${1:-$HOME}"
-  find "$REPO_ROOT" -type f \( -name "*.yaml" -o -name "*.yml" -o -name "*.json" -o -name "*.json5" -o -name "*.md" -o -name "*.sh" -o -name "*.txt" -o -name "*.cfg" -o -name "*.conf" -o -name "*.toml" \) \
-    -exec sed -i "s|\\\${TARGET_HOME}|$target_home|g" {} + 2>/dev/null || true
+  # $1 is the home directory to substitute for ${TARGET_HOME}.
+  # Remaining args are the deployed trees to rewrite (for example
+  # ~/.openclaw and ~/.hermes). The git checkout is not a destination:
+  # rewriting it doubles ".openclaw" onto the portable configs and leaves
+  # the worktree dirty, so the following promote refuses to run.
+  local target_home="${1:-}"
+  shift || true
+  [[ -n "$target_home" ]] || die "render_paths: target home is required"
+  [[ $# -gt 0 ]] || die "render_paths: at least one destination directory is required"
+  local root
+  for root in "$@"; do
+    [[ -d "$root" ]] || continue
+    find "$root" -type f \( -name "*.yaml" -o -name "*.yml" -o -name "*.json" -o -name "*.json5" -o -name "*.md" -o -name "*.sh" -o -name "*.txt" -o -name "*.cfg" -o -name "*.conf" -o -name "*.toml" \) \
+      -exec sed -i "s|\\\${TARGET_HOME}|${target_home}|g" {} + 2>/dev/null || true
+  done
+  log_info "Rendered \${TARGET_HOME} to ${target_home}"
 }
 
 check_no_absolute_paths() {

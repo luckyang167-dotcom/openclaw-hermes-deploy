@@ -151,6 +151,42 @@ grep -l "/home/luckyang" "${REPO_ROOT}/openclaw/config/openclaw.patch.json5" 2>/
   fail "Hardcoded /home/luckyang found in patch config" "" || \
   pass "No hardcoded path in patch config"
 
+# render_paths must rewrite only the deployed trees, using $HOME itself
+# (not $HOME/.openclaw) so "${TARGET_HOME}/.openclaw/..." stays a single
+# ".openclaw" segment and the git checkout is left untouched.
+echo "=== Test 5b: render_paths destination ==="
+RENDER_HOME="/home/standby"
+RENDER_OC="${TMPDIR}/render-oc"
+RENDER_HM="${TMPDIR}/render-hm"
+mkdir -p "$RENDER_OC" "$RENDER_HM"
+printf 'workspace: ${TARGET_HOME}/.openclaw/workspace\n' > "${RENDER_OC}/openclaw.json"
+printf 'cwd: ${TARGET_HOME}/.hermes\n' > "${RENDER_HM}/config.yaml"
+printf 'placeholder: ${TARGET_HOME}\n' > "${TMPDIR}/repo-config.yaml"
+render_paths "$RENDER_HOME" "$RENDER_OC" "$RENDER_HM"
+OC_RENDERED=$(cat "${RENDER_OC}/openclaw.json")
+HM_RENDERED=$(cat "${RENDER_HM}/config.yaml")
+REPO_UNTOUCHED=$(cat "${TMPDIR}/repo-config.yaml")
+if [[ "$OC_RENDERED" == "workspace: /home/standby/.openclaw/workspace" ]]; then
+  pass "Deployed OpenClaw placeholder rendered to \$HOME"
+else
+  fail "OpenClaw placeholder rendered incorrectly" "$OC_RENDERED"
+fi
+if [[ "$OC_RENDERED" != *"/home/standby/.openclaw/.openclaw"* ]]; then
+  pass "Rendered path does not double .openclaw"
+else
+  fail "Rendered path doubled .openclaw" "$OC_RENDERED"
+fi
+if [[ "$HM_RENDERED" == "cwd: /home/standby/.hermes" ]]; then
+  pass "Deployed Hermes placeholder rendered to \$HOME"
+else
+  fail "Hermes placeholder rendered incorrectly" "$HM_RENDERED"
+fi
+if [[ "$REPO_UNTOUCHED" == 'placeholder: ${TARGET_HOME}' ]]; then
+  pass "Path rendering left files outside the destination untouched"
+else
+  fail "Path rendering modified a file outside the destination" "$REPO_UNTOUCHED"
+fi
+
 # =============================================================================
 # Test 6: Cron idempotent matching test
 # =============================================================================

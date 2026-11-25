@@ -278,7 +278,7 @@ fi
 # 10. Render paths
 # -----------------------------------------------------------------------------
 log_info "Rendering portable paths to $HOME…"
-render_paths "$TARGET_OC" "$TARGET_HM"
+render_paths "$HOME" "$TARGET_OC" "$TARGET_HM"
 
 # -----------------------------------------------------------------------------
 # 11. Fix permissions
