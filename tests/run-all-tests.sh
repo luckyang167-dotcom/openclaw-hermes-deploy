@@ -492,6 +492,35 @@ else
 fi
 
 # =============================================================================
+# Test 17: Rollback must not start gateways on a standby
+# =============================================================================
+echo "=== Test 17: Rollback start decision ==="
+# Control file says the other host is active — the usual standby clone.
+if rollback_should_start_gateways active linux-desktop wsl2-standby; then
+  fail "Standby rollback would start gateways" "control host linux-desktop, local wsl2-standby"
+else
+  pass "Standby rollback does not start gateways while another host is active"
+fi
+# Same machine deployed itself and is still the active host.
+if rollback_should_start_gateways active linux-desktop linux-desktop; then
+  pass "Active host rollback restarts its own gateways"
+else
+  fail "Active host rollback would leave gateways down" "matching host id"
+fi
+# No metadata host id — do not guess.
+if rollback_should_start_gateways active linux-desktop ""; then
+  fail "Missing local host id would start gateways" ""
+else
+  pass "Rollback without a local host id does not start gateways"
+fi
+# Demoted host still has its own id in the archive, but status is switching.
+if rollback_should_start_gateways switching linux-desktop linux-desktop; then
+  fail "Switching status would start gateways" ""
+else
+  pass "Switching status does not start gateways"
+fi
+
+# =============================================================================
 # Summary
 # =============================================================================
 echo ""

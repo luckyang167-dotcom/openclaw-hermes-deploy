@@ -335,6 +335,18 @@ start_all_gateways() {
   start_hermes_gateway "money-maker" || return 1
 }
 
+# Rollback may restart gateways only when this machine is the active host.
+# active-host.json status is global: it stays "active" for the whole failover
+# pair whenever some host is serving. The archive metadata host_id is the id
+# passed to deploy.sh on the machine that created the backup. A standby whose
+# id does not match must not start, or two hosts serve the same credentials.
+rollback_should_start_gateways() {
+  local status="$1"
+  local control_host_id="$2"
+  local local_host_id="$3"
+  [[ "$status" == "active" && -n "$local_host_id" && "$local_host_id" == "$control_host_id" ]]
+}
+
 restore_running_gateways() {
   log_info "Restoring previously-running gateways…"
   # Re-enable services first

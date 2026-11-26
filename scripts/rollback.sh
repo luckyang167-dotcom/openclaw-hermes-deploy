@@ -125,15 +125,34 @@ fi
 log_info "Restored database integrity — OK"
 
 # -----------------------------------------------------------------------------
-# 7.  Start services only if this host is active
+# 7.  Start services only if THIS machine is the active host
 # -----------------------------------------------------------------------------
+# status=active means some host is serving, not that the machine running
+# rollback is that host. A standby clone still has the active host's control
+# file, and starting here would run a second set of gateways on the same
+# channel credentials.
 STATUS=$(get_control_field status)
-if [[ "$STATUS" == "active" ]]; then
-  HOST_CTL=$(get_control_field host_id)
-  log_info "Host is active ($HOST_CTL) — restarting gateways…"
+HOST_CTL=$(get_control_field host_id)
+LOCAL_HOST_ID=""
+ROLLBACK_META="${ROLLBACK_ARCHIVE}/metadata.json"
+if [[ -f "$ROLLBACK_META" ]]; then
+  LOCAL_HOST_ID=$(ROLLBACK_META="$ROLLBACK_META" python3 -c '
+import json, os, sys
+try:
+    data = json.load(open(os.environ["ROLLBACK_META"]))
+except Exception:
+    sys.exit(0)
+print(data.get("host_id") or "")
+') || true
+fi
+
+if rollback_should_start_gateways "$STATUS" "$HOST_CTL" "$LOCAL_HOST_ID"; then
+  log_info "This machine (${LOCAL_HOST_ID}) is the active host — restarting gateways…"
   start_all_gateways || log_error "Failed to start gateways after rollback"
 else
-  log_info "Host status is '$STATUS' — gateways NOT started"
+  log_info "Gateways NOT started."
+  log_info "Control status is '${STATUS}' for host '${HOST_CTL}'; this rollback belongs to '${LOCAL_HOST_ID:-unknown}'."
+  log_info "Only the active host may run gateways. On a standby, leave them stopped until promote.sh."
 fi
 
 # -----------------------------------------------------------------------------
