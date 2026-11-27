@@ -492,6 +492,85 @@ else
 fi
 
 # =============================================================================
+# Test 17: OpenClaw cron survives failover
+# =============================================================================
+echo "=== Test 17: OpenClaw cron restore ==="
+
+if grep -q 'openclaw-cron' "${REPO_ROOT}/scripts/export.sh"; then
+  pass "export.sh archives ~/.openclaw/cron"
+else
+  fail "export.sh does not archive OpenClaw cron" ""
+fi
+
+CRON_CASE="${TMPDIR}/cron-case"
+mkdir -p "${CRON_CASE}/extract/openclaw-cron" "${CRON_CASE}/empty-extract" "${CRON_CASE}/repo/openclaw/cron" "${CRON_CASE}/home/.openclaw/cron"
+
+cat > "${CRON_CASE}/extract/openclaw-cron/jobs.json" <<'EOF'
+{"version":1,"jobs":[
+  {"id":"a","name":"job1","enabled":true,"schedule":{"kind":"cron","expr":"0 8 * * *"}},
+  {"id":"b","name":"job2","enabled":true,"schedule":{"kind":"cron","expr":"0 9 * * *"}},
+  {"id":"c","name":"job3","enabled":true}
+]}
+EOF
+echo '{"next":"source"}' > "${CRON_CASE}/extract/openclaw-cron/jobs-state.json"
+cat > "${CRON_CASE}/home/.openclaw/cron/jobs.json" <<'EOF'
+{"version":1,"jobs":[
+  {"id":"a","name":"job1-old","enabled":true},
+  {"id":"x","name":"job2","enabled":true},
+  {"id":"y","name":"target-only","enabled":true}
+]}
+EOF
+echo 'not-json' > "${CRON_CASE}/repo/openclaw/cron/jobs.json"
+
+RESOLVED="$(resolve_openclaw_cron_source "${CRON_CASE}/extract" "${CRON_CASE}/repo")"
+if [[ "$RESOLVED" == "${CRON_CASE}/extract/openclaw-cron/jobs.json" ]]; then
+  pass "Snapshot cron store wins over the git declaration"
+else
+  fail "Snapshot cron store not selected" "$RESOLVED"
+fi
+
+FALLBACK="$(resolve_openclaw_cron_source "${CRON_CASE}/empty-extract" "${REPO_ROOT}")"
+if [[ "$FALLBACK" == "${REPO_ROOT}/openclaw/cron/jobs.json" ]]; then
+  pass "Git declaration is the fallback when the snapshot has no cron store"
+else
+  fail "Git cron fallback not selected" "$FALLBACK"
+fi
+
+merge_openclaw_cron "$RESOLVED" "${CRON_CASE}/home/.openclaw/cron/jobs.json" >/dev/null
+python3 - "${CRON_CASE}/home/.openclaw/cron/jobs.json" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+assert doc["version"] == 1, doc
+jobs = {j["id"]: j for j in doc["jobs"]}
+assert jobs["a"]["name"] == "job1" and jobs["a"]["enabled"] is True
+assert jobs["x"]["name"] == "job2" and jobs["x"]["enabled"] is True
+assert "b" not in jobs, "name match should reuse the target id"
+assert jobs["c"]["name"] == "job3" and jobs["c"]["enabled"] is True
+assert jobs["y"]["name"] == "target-only" and jobs["y"]["enabled"] is False
+assert [j["id"] for j in doc["jobs"]] == ["a", "x", "c", "y"]
+PY
+pass "Cron merge matches by id, then name, and disables target-only jobs"
+
+# A plain array is the format OpenClaw used to drop on load. Write the versioned store.
+printf '%s\n' '[{"id":"solo","name":"only","enabled":true}]' > "${CRON_CASE}/extract/array.json"
+merge_openclaw_cron "${CRON_CASE}/extract/array.json" "${CRON_CASE}/home/.openclaw/cron/from-array.json" >/dev/null
+python3 - "${CRON_CASE}/home/.openclaw/cron/from-array.json" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+assert doc == {"version": 1, "jobs": [{"id": "solo", "name": "only", "enabled": True}]}
+PY
+pass "Plain-array cron store is rewritten as {version:1, jobs}"
+
+BAD_DEST="${CRON_CASE}/home/.openclaw/cron/should-not-exist.json"
+if merge_openclaw_cron "${CRON_CASE}/repo/openclaw/cron/jobs.json" "$BAD_DEST" >/dev/null 2>&1; then
+  fail "Invalid cron source was accepted" ""
+elif [[ -f "$BAD_DEST" ]]; then
+  fail "Invalid cron source wrote a destination" ""
+else
+  pass "Invalid cron source leaves the destination untouched"
+fi
+
+# =============================================================================
 # Summary
 # =============================================================================
 echo ""

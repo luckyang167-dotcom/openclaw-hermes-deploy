@@ -115,6 +115,12 @@ if [[ -d "${OC_DIR}/state" ]]; then
   cp -a "${OC_DIR}/state" "${SNAPSHOT_DIR}/state-oc"
 fi
 
+# --- OpenClaw cron (live scheduler store, distinct from openclaw/cron/jobs.json) ---
+if [[ -d "${OC_DIR}/cron" ]]; then
+  log_info "  OpenClaw cron"
+  cp -a "${OC_DIR}/cron" "${SNAPSHOT_DIR}/openclaw-cron"
+fi
+
 # --- OpenClaw node identity ---
 if [[ -f "${OC_DIR}/node.json" ]]; then
   cp -a "${OC_DIR}/node.json" "${SNAPSHOT_DIR}/node.json"

@@ -188,6 +188,23 @@ for f in node.json exec-approvals.json; do
   fi
 done
 
+# OpenClaw cron. Schedules are not inside the agent directories copied above.
+# Prefer the snapshot of ~/.openclaw/cron; fall back to the git declaration
+# when an older release omitted it. Target-only jobs stay on disk, disabled.
+CRON_SRC="$(resolve_openclaw_cron_source "$EXTRACT_DIR" "$REPO_ROOT")"
+if [[ -n "$CRON_SRC" ]]; then
+  log_info "Merging OpenClaw cron jobs from $CRON_SRC…"
+  mkdir -p "${TARGET_OC}/cron"
+  if [[ "$CRON_SRC" == "${EXTRACT_DIR}/openclaw-cron/jobs.json" ]]; then
+    while IFS= read -r -d '' item; do
+      cp -a "$item" "${TARGET_OC}/cron/"
+    done < <(find "${EXTRACT_DIR}/openclaw-cron" -mindepth 1 -maxdepth 1 ! -name 'jobs.json' -print0)
+  fi
+  merge_openclaw_cron "$CRON_SRC" "${TARGET_OC}/cron/jobs.json"
+else
+  log_warn "No OpenClaw cron jobs in the snapshot or repo — gateway schedules will be missing"
+fi
+
 # --- Hermes default profile ---
 log_info "Merging Hermes default profile…"
 for item in .env config.yaml auth.json SOUL.md channel_directory.json gateway_state.json; do

@@ -435,6 +435,112 @@ verify_sha256() {
 }
 
 # -----------------------------------------------------------------------------
+# OpenClaw cron restore
+# -----------------------------------------------------------------------------
+# Live schedules are ~/.openclaw/cron/jobs.json ({"version":1,"jobs":[...]}).
+# Export archives that directory as openclaw-cron/. The git declaration is only
+# a fallback for snapshots that omitted it. Match by id, then by name; keep
+# target-only jobs but disable them so a standby-only reminder is not fired
+# after failover and is not thrown away.
+resolve_openclaw_cron_source() {
+  local extract_dir="$1" repo_root="$2"
+  if [[ -f "${extract_dir}/openclaw-cron/jobs.json" ]]; then
+    printf '%s\n' "${extract_dir}/openclaw-cron/jobs.json"
+  elif [[ -f "${repo_root}/openclaw/cron/jobs.json" ]]; then
+    printf '%s\n' "${repo_root}/openclaw/cron/jobs.json"
+  fi
+}
+
+merge_openclaw_cron() {
+  local src="$1" dest="$2"
+  [[ -n "$src" && -n "$dest" ]] || die "merge_openclaw_cron: source and dest are required"
+  [[ -f "$src" ]] || die "merge_openclaw_cron: source not found: $src"
+  mkdir -p "$(dirname "$dest")"
+  python3 - "$src" "$dest" <<'PY'
+import json, os, sys
+
+src_path, dest_path = sys.argv[1], sys.argv[2]
+
+def load_jobs(path):
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get("jobs"), list):
+        return data["jobs"]
+    raise SystemExit("cron file %s has no jobs array" % path)
+
+def job_id(job, path):
+    if not isinstance(job, dict):
+        raise SystemExit("cron file %s contains a non-object job" % path)
+    jid = job.get("id")
+    if not isinstance(jid, str) or not jid:
+        raise SystemExit("cron file %s contains a job with no id" % path)
+    return jid
+
+source_jobs = load_jobs(src_path)
+dest_jobs = load_jobs(dest_path) if os.path.exists(dest_path) else []
+
+target_by_id = {}
+target_by_name = {}
+for job in dest_jobs:
+    jid = job_id(job, dest_path)
+    target_by_id[jid] = job
+    name = job.get("name")
+    if isinstance(name, str) and name and name not in target_by_name:
+        target_by_name[name] = job
+
+merged = []
+matched = set()
+rest = []
+for src in source_jobs:
+    sid = job_id(src, src_path)
+    if sid in target_by_id and sid not in matched:
+        merged.append(src)
+        matched.add(sid)
+    else:
+        rest.append(src)
+
+rest2 = []
+for src in rest:
+    name = src.get("name")
+    if isinstance(name, str) and name in target_by_name:
+        old_id = job_id(target_by_name[name], dest_path)
+        if old_id not in matched:
+            copied = dict(src)
+            copied["id"] = old_id
+            merged.append(copied)
+            matched.add(old_id)
+            continue
+    rest2.append(src)
+
+for src in rest2:
+    sid = job_id(src, src_path)
+    merged.append(src)
+    matched.add(sid)
+
+disabled = 0
+for job in dest_jobs:
+    jid = job_id(job, dest_path)
+    if jid not in matched:
+        copied = dict(job)
+        copied["enabled"] = False
+        merged.append(copied)
+        matched.add(jid)
+        disabled += 1
+
+out = {"version": 1, "jobs": merged}
+tmp = dest_path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as fh:
+    json.dump(out, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+os.chmod(tmp, 0o600)
+os.replace(tmp, dest_path)
+print("merged %d job(s), disabled %d target-only" % (len(merged), disabled))
+PY
+}
+
+# -----------------------------------------------------------------------------
 # path substitution
 # -----------------------------------------------------------------------------
 PORTABLE_PLACEHOLDER='${TARGET_HOME}'
