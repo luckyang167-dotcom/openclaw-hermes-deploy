@@ -308,14 +308,14 @@ display:
     last_lines: 2
 fallback_providers: []
 feishu:
-  app_id: cli_aade4d37fc785cbd
-  app_secret: VTRxWgH8I2QSOQu46hHhwbBXZbZXEjbC
+  app_id: REDACTED
+  app_secret: REDACTED
   connection_mode: websocket
   dm_policy: pairing
   domain: feishu
   enabled: true
   group_policy: open
-  allowed_users: ou_d0ec5e1c02d6cab03daa8fabbf325ef4,ou_e47ef71f8170a6a0e05fe390bc3e9323
+  allowed_users: ou_REDACTED
 file_read_max_chars: 100000
 gateway:
   media_delivery_allow_dirs: []

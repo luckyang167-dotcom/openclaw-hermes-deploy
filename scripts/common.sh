@@ -500,8 +500,8 @@ scan_for_secrets() {
   for pattern in "${patterns[@]}"; do
     local matches
     matches=$(grep -rn "$pattern" "$target" --include="*.json" --include="*.yaml" --include="*.yml" --include="*.json5" --include="*.sh" --include="*.md" --include="*.txt" 2>/dev/null || true)
-    # Exclude .env.EXAMPLE and preflight-check.sh itself
-    matches=$(echo "$matches" | grep -v '.env.EXAMPLE' | grep -v 'preflight-check.sh' || true)
+    # Exclude examples, this scanner, and the REDACTED placeholder used in sanitized configs.
+    matches=$(echo "$matches" | grep -v '.env.EXAMPLE' | grep -v 'preflight-check.sh' | grep -v 'REDACTED' || true)
     if [[ -n "$matches" ]]; then
       log_error "Possible secrets detected matching pattern '$pattern':"
       # Only show file names, not content

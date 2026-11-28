@@ -484,7 +484,22 @@ for f in "${REPO_ROOT}"/hermes/profiles/*/config.yaml; do
     SECRET_SCAN=1
     echo "  WARNING: unredacted API key in $f"
   fi
+  # Feishu app credentials were missed by the api_key check. Empty or REDACTED only.
+  if grep -qP '^\s+app_secret:\s+\S+' "$f" 2>/dev/null && ! grep -qP '^\s+app_secret:\s+REDACTED\s*$' "$f" 2>/dev/null; then
+    SECRET_SCAN=1
+    echo "  WARNING: unredacted app_secret in $f"
+  fi
+  if grep -qP '^\s+app_id:\s+\S+' "$f" 2>/dev/null && ! grep -qP '^\s+app_id:\s+REDACTED\s*$' "$f" 2>/dev/null; then
+    SECRET_SCAN=1
+    echo "  WARNING: unredacted app_id in $f"
+  fi
 done
+
+# Pasted provider keys and Feishu app-id/secret pairs must not remain in the tree.
+if grep -R -n -E --exclude-dir=.git 'cli_[a-z0-9]{8,}[[:space:]]+[A-Za-z0-9]{16,}|ark-[0-9a-f]{8}-[0-9a-f]{4}-' "${REPO_ROOT}" >/dev/null 2>&1; then
+  SECRET_SCAN=1
+  echo "  WARNING: credential-shaped token still present in tracked files"
+fi
 if [[ $SECRET_SCAN -eq 0 ]]; then
   pass "No obvious API keys in tracked configs"
 else
