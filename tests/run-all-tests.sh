@@ -437,9 +437,41 @@ if [[ -f "${EMERGENCY}/emergency-backup.txt" ]]; then
 fi
 
 # =============================================================================
-# Test 16: Preflight-check — no secrets/databases/archives
+# Test 16: Corrupt rollback archive must not delete live state
 # =============================================================================
-echo "=== Test 16: Preflight-check ==="
+echo "=== Test 16: Rollback leaves live state when the archive is unreadable ==="
+if ! command -v zstd >/dev/null 2>&1; then
+  fail "zstd is required to test rollback restore" ""
+else
+  RB="${TMPDIR}/rollback-restore"
+  mkdir -p "${RB}/home/.openclaw" "${RB}/src/.openclaw"
+  echo "keep-me" > "${RB}/home/.openclaw/marker.txt"
+  echo "from-archive" > "${RB}/src/.openclaw/marker.txt"
+  tar cf - -C "${RB}/src" .openclaw | zstd -o "${RB}/good.tar.zst"
+  echo "not-a-zstd-frame" > "${RB}/bad.tar.zst"
+
+  if (
+    restore_archived_home_dir "${RB}/bad.tar.zst" "${RB}/home/.openclaw" "OpenClaw"
+  ); then
+    fail "Corrupt rollback archive was accepted" ""
+  elif [[ "$(cat "${RB}/home/.openclaw/marker.txt" 2>/dev/null)" == "keep-me" ]]; then
+    pass "Corrupt archive left live OpenClaw state in place"
+  else
+    fail "Corrupt archive destroyed live state" ""
+  fi
+
+  if restore_archived_home_dir "${RB}/good.tar.zst" "${RB}/home/.openclaw" "OpenClaw" \
+    && [[ "$(cat "${RB}/home/.openclaw/marker.txt")" == "from-archive" ]]; then
+    pass "Valid archive replaces live state"
+  else
+    fail "Valid archive did not install restored files" ""
+  fi
+fi
+
+# =============================================================================
+# Test 17: Preflight-check — no secrets/databases/archives
+# =============================================================================
+echo "=== Test 17: Preflight-check ==="
 
 # Check .gitignore coverage
 for pattern in "*.tar.zst" ".env" "auth.json" "*.sqlite" "*.db" "sessions/" "credentials/" "identity/" "gateway.lock"; do

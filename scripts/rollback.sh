@@ -78,22 +78,19 @@ sleep 2
 # -----------------------------------------------------------------------------
 log_info "Restoring from rollback archive…"
 
+# Extract to a temp dir and swap only after that succeeds. Deleting the live
+# tree first turned a corrupt pre-deploy archive (deploy.sh used to ignore
+# tar failures) into an empty ~/.openclaw with the gateways already stopped.
 if [[ -f "${ROLLBACK_ARCHIVE}/openclaw-backup.tar.zst" ]]; then
   log_info "Restoring OpenClaw state…"
-  rm -rf "${HOME}/.openclaw" 2>/dev/null || true
-  mkdir -p "${HOME}/.openclaw"
-  zstd -d -c "${ROLLBACK_ARCHIVE}/openclaw-backup.tar.zst" | tar xf - -C "${HOME}"
-  log_info "  OpenClaw restored"
+  restore_archived_home_dir "${ROLLBACK_ARCHIVE}/openclaw-backup.tar.zst" "${HOME}/.openclaw" "OpenClaw"
 else
   log_warn "No OpenClaw backup found in rollback archive"
 fi
 
 if [[ -f "${ROLLBACK_ARCHIVE}/hermes-backup.tar.zst" ]]; then
   log_info "Restoring Hermes state…"
-  rm -rf "${HOME}/.hermes" 2>/dev/null || true
-  mkdir -p "${HOME}/.hermes"
-  zstd -d -c "${ROLLBACK_ARCHIVE}/hermes-backup.tar.zst" | tar xf - -C "${HOME}"
-  log_info "  Hermes restored"
+  restore_archived_home_dir "${ROLLBACK_ARCHIVE}/hermes-backup.tar.zst" "${HOME}/.hermes" "Hermes"
 else
   log_warn "No Hermes backup found in rollback archive"
 fi

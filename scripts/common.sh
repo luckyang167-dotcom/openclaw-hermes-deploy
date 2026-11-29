@@ -479,6 +479,59 @@ create_secure_tmpdir() {
   mktemp -d
 }
 
+# Install ~/.openclaw or ~/.hermes from a zstd tarball created with
+# `tar cf - -C "$HOME" <dir>`. Extract fully first. The live directory is
+# moved aside only after that succeeds, and moved back if the swap fails.
+# A corrupt archive must not delete the only remaining copy of agent state.
+restore_archived_home_dir() {
+  local archive="$1"
+  local live_dir="$2"
+  local label="$3"
+  local tmp base extracted aside=""
+
+  if [[ ! -f "$archive" ]]; then
+    die "Rollback archive for ${label} is missing: ${archive}"
+  fi
+
+  tmp=$(umask 077 && mktemp -d)
+  if ! zstd -d -c "$archive" | tar xf - -C "$tmp"; then
+    rm -rf "$tmp"
+    die "Failed to extract ${label} rollback archive — ${live_dir} was left unchanged"
+  fi
+
+  base=$(basename "$live_dir")
+  extracted="${tmp}/${base}"
+  if [[ ! -d "$extracted" ]]; then
+    rm -rf "$tmp"
+    die "Rollback archive for ${label} does not contain ${base}/ — ${live_dir} was left unchanged"
+  fi
+
+  mkdir -p "$(dirname "$live_dir")"
+  if [[ -e "$live_dir" ]]; then
+    aside="${live_dir}.rollback-aside-$$"
+    rm -rf "$aside"
+    if ! mv "$live_dir" "$aside"; then
+      rm -rf "$tmp"
+      die "Could not move ${live_dir} aside — it was left unchanged"
+    fi
+  fi
+
+  if ! mv "$extracted" "$live_dir"; then
+    rm -rf "$live_dir"
+    if [[ -n "$aside" && -e "$aside" ]]; then
+      mv "$aside" "$live_dir" || log_error "Failed to put ${live_dir} back from ${aside}"
+    fi
+    rm -rf "$tmp"
+    die "Failed to install restored ${label} state"
+  fi
+
+  if [[ -n "$aside" ]]; then
+    rm -rf "$aside"
+  fi
+  rm -rf "$tmp"
+  log_info "${label} restored from archive"
+}
+
 # -----------------------------------------------------------------------------
 # secret detection (preflight)
 # -----------------------------------------------------------------------------
