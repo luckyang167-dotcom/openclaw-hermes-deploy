@@ -32,6 +32,13 @@ require_host_active
 HOST_ID=$(get_control_field host_id)
 GEN=$(get_control_field generation)
 
+# Resolve state before stopping anything. A missing tree must fail while the
+# gateways are still up; stopping first and then archiving nothing publishes
+# an empty snapshot and strands the live state.
+require_local_state_dirs "$HOME"
+OC_DIR="${HOME}/.openclaw"
+HM_DIR="${HOME}/.hermes"
+
 # -----------------------------------------------------------------------------
 # 2.  Record running gateways
 # -----------------------------------------------------------------------------
@@ -60,10 +67,6 @@ verify_no_cron_schedulers
 # 5.  Collect state by allowlist
 # -----------------------------------------------------------------------------
 log_info "Collecting state…"
-
-SRC_HOME="/home/luckyang"
-OC_DIR="${SRC_HOME}/.openclaw"
-HM_DIR="${SRC_HOME}/.hermes"
 
 # --- OpenClaw agent data ---
 for agent in main coding job-hunter fitness; do

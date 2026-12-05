@@ -112,6 +112,22 @@ require_linux_or_wsl2() {
 }
 
 # -----------------------------------------------------------------------------
+# live state location
+# -----------------------------------------------------------------------------
+# Export must read the invoking user's home. Deploy, rollback, and verify
+# already use $HOME; a hardcoded /home/luckyang publishes an empty snapshot
+# after failover to any other account and leaves the real state behind.
+require_local_state_dirs() {
+  local home="${1:-$HOME}"
+  if [[ ! -d "${home}/.openclaw" ]]; then
+    die "OpenClaw state not found at ${home}/.openclaw — refusing to snapshot"
+  fi
+  if [[ ! -d "${home}/.hermes" ]]; then
+    die "Hermes state not found at ${home}/.hermes — refusing to snapshot"
+  fi
+}
+
+# -----------------------------------------------------------------------------
 # dependency checks
 # -----------------------------------------------------------------------------
 check_dep() {

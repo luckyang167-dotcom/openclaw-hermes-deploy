@@ -492,6 +492,42 @@ else
 fi
 
 # =============================================================================
+# Test 17: Export reads the invoking user's home and refuses a missing tree
+# =============================================================================
+echo "=== Test 17: Export state roots follow HOME ==="
+EXPORT_SH="${REPO_ROOT}/scripts/export.sh"
+if grep -q 'SRC_HOME="/home/luckyang"' "$EXPORT_SH"; then
+  fail "export.sh still hardcodes /home/luckyang" ""
+else
+  pass "export.sh does not hardcode /home/luckyang"
+fi
+
+REQ_LINE=$(grep -n 'require_local_state_dirs' "$EXPORT_SH" | head -1 | cut -d: -f1 || true)
+STOP_LINE=$(grep -n 'stop_all_gateways' "$EXPORT_SH" | head -1 | cut -d: -f1 || true)
+if [[ -n "$REQ_LINE" && -n "$STOP_LINE" && "$REQ_LINE" -lt "$STOP_LINE" ]]; then
+  pass "state dirs are checked before gateways are stopped"
+else
+  fail "state dir check is not before stop_all_gateways" "require=${REQ_LINE:-missing} stop=${STOP_LINE:-missing}"
+fi
+
+STATE_OK=$(mktemp -d)
+mkdir -p "${STATE_OK}/.openclaw/agents" "${STATE_OK}/.hermes"
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; require_local_state_dirs '${STATE_OK}'"; then
+  pass "home with both state trees is accepted"
+else
+  fail "complete home was refused" ""
+fi
+
+STATE_MISSING=$(mktemp -d)
+mkdir -p "${STATE_MISSING}/.openclaw"
+if bash -c "source '${REPO_ROOT}/scripts/common.sh'; require_local_state_dirs '${STATE_MISSING}'" 2>"${TMPDIR}/state-missing.err"; then
+  fail "home missing .hermes was accepted" ""
+else
+  pass "home missing .hermes is refused before a snapshot"
+fi
+rm -rf "$STATE_OK" "$STATE_MISSING"
+
+# =============================================================================
 # Summary
 # =============================================================================
 echo ""
